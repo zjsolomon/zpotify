@@ -92,9 +92,9 @@ of (a) what zpotify itself was last playing — with its position, playlist
 context, and up-next queue restored — or (b) your account's most recently
 played track from any device, phone included. If the staged track has no saved
 queue, zpotify fills **UP NEXT · RADIO** with a radio-style list built from the
-track's artist (Spotify closed its real recommendations API to personal apps),
-and `space` plays the track with that list chained behind it — the radio you
-see is the radio you get. Otherwise press `/`, type a song or artist, `enter`
+track's artist (Spotify closed its real recommendations API to personal apps);
+`space` plays the track in its album, and `enter` on a radio row plays that
+song. Otherwise press `/`, type a song or artist, `enter`
 to search, arrow down to a result, `enter` again. Audio comes out of your
 default output device; the Spotify app is never involved.
 
@@ -104,10 +104,10 @@ Switch with keys `1`–`7` or click the tabs.
 
 | # | View | What it does |
 |---|---|---|
-| 1 | **now playing** | Big track info + the audio visualizer, with an **UP NEXT** box showing the next 10 queue tracks. `↑`/`↓` (or `j`/`k`) highlight a song, `enter` (or double-click) plays it directly — like picking a search result — with the rest of the list chained after it. `esc` clears the highlight. |
-| 2 | **search** | Type a query, `enter` to search; `enter` plays a result, `a` queues it. The input isn't auto-focused — with no results, `enter` engages it (or press `/` from anywhere for the floating search box). |
+| 1 | **now playing** | Big track info + the audio visualizer, with an **UP NEXT** box showing the next 10 queue tracks. `↑`/`↓` (or `j`/`k`) highlight a song, `enter` (or double-click) plays it directly — like picking a search result, in its album. `esc` clears the highlight. |
+| 2 | **search** | Type a query, `enter` to search; `enter` plays a result in its album (playback carries on through the album), `a` queues it. The input isn't auto-focused — with no results, `enter` engages it (or press `/` from anywhere for the floating search box). |
 | 3 | **playlists** | Your playlists; `enter` opens one, `enter` on a track plays it *in playlist context* (so next/shuffle work within the playlist), `esc` goes back. |
-| 4 | **library** | Your liked songs; `enter` plays, `a` queues, `f` removes from library. |
+| 4 | **library** | Your liked songs; `enter` plays *in Liked Songs* (playback carries on down your library), `a` queues, `f` removes from library. |
 | 5 | **queue** | What's coming up next (`R` refreshes). |
 | 6 | **devices** | Every Spotify Connect device on your account; `enter` transfers playback to it (including back to zpotify). |
 | 7 | **settings** | Edit settings in-app (`enter`/`→` next value, `←` previous, click to cycle); saved instantly to `config.json`: streaming quality (96/160/320 kbps), **crossfade** (off/1–12 s — blends each track's ending into the next, only when a track advances naturally; skips, picks and seeks always cut clean; off = plain transitions exactly as before), pause/resume fade, volume normalization, default visualizer, and the accent **theme** — 12 colors (green, cyan, blue, teal, lime, yellow, orange, red, pink, magenta, purple, white) that re-skin the tabs, bars, highlights, and visualizer live. Quality and normalization restart the player engine (~2 s blip); crossfade applies live. |

@@ -110,10 +110,9 @@ class PlaylistsView(View):
             return
         if self.blocked or not self.tracks.rows:
             # can't list the tracks, but Spotify will happily play the context
-            app.play_tracks(context_uri=self.current.uri)
+            app.play_context(self.current.uri)
             return
-        app.play_tracks(context_uri=self.current.uri,
-                        offset_position=self.tracks.selected)
+        app.play_context(self.current.uri, offset_position=self.tracks.selected)
 
     def render(self, app, screen: Screen, x: int, y: int, w: int, h: int) -> None:
         if self.mode == "lists":

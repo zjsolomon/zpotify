@@ -94,10 +94,10 @@ def test_enter_with_results_plays_instead_of_focusing(app, monkeypatch) -> None:
     view = app.views[1]
     view.tracks.rows = [TRACK, TRACK2]
     calls = []
-    monkeypatch.setattr(app, "play_tracks", lambda **kw: calls.append(kw))
+    monkeypatch.setattr(app, "play_track", lambda track, **kw: calls.append(track))
     app._handle_key(Key(name="enter"))
     assert view.focused is False
-    assert calls
+    assert calls == [TRACK]
 
 
 # -- floating search overlay ---------------------------------------------------

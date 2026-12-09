@@ -312,25 +312,48 @@ class App:
         pool = self.control if refresh else self.workers
         pool.submit(fn, done)
 
-    def play_tracks(self, uris: list[str] | None = None, context_uri: str | None = None,
-                    offset_position: int | None = None, offset_uri: str | None = None,
-                    position_ms: int | None = None) -> None:
+    def play_track(self, track: Track, context_uri: str | None = None,
+                   position_ms: int | None = None) -> None:
+        """Play ``track`` inside a context: ``context_uri`` when the caller
+        knows one that contains it, else the track's own album.
+
+        Never a bare ``uris`` list: librespot 0.8 can't resolve the ad-hoc
+        context Spotify builds for one, and the Web API answers every such
+        play with 403 "Restriction violated" (nothing plays). Context and
+        offset must match: an offset outside the context makes librespot
+        start the context's first track instead.
+        """
+        if not (track.uri.startswith("spotify:track:")
+                and len(track.uri) > len("spotify:track:")):
+            self.notify("nothing playable in that selection", error=True)
+            return
+        if context_uri is None and not track.album_uri:
+            # e.g. a session saved before album uris were recorded
+            if self.device_id is None:
+                self._notify_device_unavailable()
+                return
+
+            def resolved(found) -> None:
+                if found is None or not found.album_uri:
+                    self.notify(f"can't play {track.name}: album unknown", error=True)
+                    return
+                self.play_track(found, position_ms=position_ms)
+
+            self.call_api(lambda: self.api.track(track.id), then=resolved,
+                          refresh=False, describe="play")
+            return
+        self.play_context(context_uri or track.album_uri, offset_uri=track.uri,
+                          position_ms=position_ms)
+
+    def play_context(self, context_uri: str, offset_position: int | None = None,
+                     offset_uri: str | None = None,
+                     position_ms: int | None = None) -> None:
         if self.device_id is None:
             self._notify_device_unavailable()
             return
-        if uris is not None:
-            # One malformed uri (e.g. from a degraded API response) makes
-            # Spotify reject the whole payload — drop anything suspect.
-            uris = [u for u in uris
-                    if isinstance(u, str) and u.startswith("spotify:track:")
-                    and len(u) > len("spotify:track:")]
-            if not uris and context_uri is None:
-                self.notify("nothing playable in that selection", error=True)
-                return
-            uris = uris or None
         self._mark_action()
         self.call_api(
-            lambda: self.api.play(device_id=self.device_id, uris=uris,
+            lambda: self.api.play(device_id=self.device_id,
                                   context_uri=context_uri,
                                   offset_position=offset_position,
                                   offset_uri=offset_uri,
@@ -364,16 +387,10 @@ class App:
             self._staged = False
             position = int(session.get("progress_ms") or 0)
             context_uri = session.get("context_uri")
-            if context_uri:
-                # context playback rebuilds the queue exactly like Spotify
-                self.play_tracks(context_uri=context_uri,
-                                 offset_uri=state.track.uri,
-                                 position_ms=position)
-            else:
-                # no context: chain the track + saved up-next as one session
-                uris = [state.track.uri] + [
-                    t.uri for t in self.up_next[:10] if t.uri]
-                self.play_tracks(uris=uris, position_ms=position)
+            # the saved context rebuilds the queue exactly like Spotify;
+            # without one, the track's album carries on after it
+            self.play_track(state.track, context_uri=session.get("context_uri"),
+                            position_ms=position)
             return
         if state is not None and state.is_playing:
             # local hold = instant pause; buffer is kept so resume continues
@@ -413,14 +430,15 @@ class App:
 
     def skip_to_queue_index(self, index: int) -> None:
         """Play the UP NEXT row at ``index`` directly — same behavior as
-        pressing enter on a search result. The rest of the visible list is
-        chained behind it so listening continues down what was shown."""
-        chain = [t.uri for t in self.up_next[index:index + 10] if t.uri]
-        if not chain:
+        pressing enter on a search result: the track plays in its album.
+        (Rows may be fillers or user-queued tracks outside the current
+        context, so that context can't be trusted to contain the row.)"""
+        if not 0 <= index < len(self.up_next):
             return
+        track = self.up_next[index]
         self._staged = False
-        self.notify(f"playing: {self.up_next[index].name}")
-        self.play_tracks(uris=chain)
+        self.notify(f"playing: {track.name}")
+        self.play_track(track)
 
     def previous_track(self) -> None:
         self._optimistic_track_change()

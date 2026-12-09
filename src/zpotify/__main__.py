@@ -211,11 +211,17 @@ def cmd_doctor() -> int:
         try:
             from zpotify.api import SpotifyAPI
             me = SpotifyAPI(auth).me()
-            product = me.get("product", "?")
             name = me.get("display_name") or me.get("id")
-            note = "" if product == "premium" else "  (Premium required for playback!)"
-            print(f"account          ok  {name} [{product}]{note}")
-            ok &= product == "premium"
+            # Spotify stopped returning `product` to development-mode apps,
+            # so a missing plan is unknown, not a failure.
+            product = me.get("product")
+            if product is None:
+                print(f"account          ok  {name}  (plan not reported; Premium required)")
+            elif product == "premium":
+                print(f"account          ok  {name} [premium]")
+            else:
+                print(f"account          NOT PREMIUM — {name} [{product}]; playback needs Premium")
+                ok = False
         except Exception as exc:
             print(f"account          BROKEN — {exc}")
             ok = False

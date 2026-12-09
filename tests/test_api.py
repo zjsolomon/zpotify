@@ -16,6 +16,7 @@ from email.message import Message
 import pytest
 
 from zpotify.api import ApiError, RateLimited, SpotifyAPI, format_wait, parse_album, parse_artist, parse_device, parse_playback, parse_playlist, parse_track
+from zpotify.models import Track
 
 
 class DummyAuth:
@@ -65,7 +66,7 @@ def test_parse_track_filters_none_and_local():
             "uri": "spotify:track:1",
             "name": "Song",
             "artists": [{"name": "A"}, {"name": "B"}],
-            "album": {"name": "Album"},
+            "album": {"name": "Album", "uri": "spotify:album:9"},
             "duration_ms": 12345,
             "explicit": True,
         }
@@ -74,7 +75,9 @@ def test_parse_track_filters_none_and_local():
     assert t.id == "1"
     assert t.artists == ("A", "B")
     assert t.album == "Album"
+    assert t.album_uri == "spotify:album:9"  # the context play_track uses
     assert t.explicit is True
+    assert Track.from_dict(t.to_dict()) == t  # survives the session file
 
 
 # -- parse_playback -------------------------------------------------------------------
