@@ -430,6 +430,9 @@ class SpotifyAPI:
         tracks = (parse_track(i) for i in items if i is not None)
         return [t for t in tracks if t is not None]
 
+    def track(self, track_id: str) -> Track | None:
+        return parse_track(self._request("GET", f"/tracks/{track_id}"))
+
     def artist_top_tracks(self, artist_id: str) -> list[Track]:
         data = (
             self._request(
@@ -462,6 +465,7 @@ def parse_track(item: dict | None) -> Track | None:
         album=album.get("name", ""),
         duration_ms=item.get("duration_ms", 0),
         explicit=bool(item.get("explicit", False)),
+        album_uri=album.get("uri") or "",
     )
 
 

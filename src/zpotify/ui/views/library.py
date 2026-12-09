@@ -8,6 +8,10 @@ from zpotify.ui import theme
 from zpotify.ui.views import common
 from zpotify.ui.views.base import View
 
+# The signed-in user's Liked Songs as a playback context (Spotify resolves it
+# to spotify:user:<id>:collection), so no user id lookup is needed.
+LIKED_SONGS_URI = "spotify:collection:tracks"
+
 
 class LibraryView(View):
     name = "library"
@@ -69,9 +73,8 @@ class LibraryView(View):
         rows = self.tracks.rows
         if not rows:
             return
-        index = self.tracks.selected
-        uris = [t.uri for t in rows[index:index + 50]]
-        app.play_tracks(uris=uris)
+        # inside Liked Songs, so playback carries on down the library
+        app.play_track(rows[self.tracks.selected], context_uri=LIKED_SONGS_URI)
 
     def render(self, app, screen: Screen, x: int, y: int, w: int, h: int) -> None:
         header = "liked songs" + ("  (loading…)" if self.loading

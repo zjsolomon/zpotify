@@ -13,7 +13,8 @@ from zpotify.models import Device, PlaybackState, Track
 from zpotify.term.screen import Screen
 from zpotify.ui.app import App, choose_stage
 
-TRACK = Track("t1", "spotify:track:t1", "Time", ("Hans Zimmer",), "Inception", 275000)
+TRACK = Track("t1", "spotify:track:t1", "Time", ("Hans Zimmer",), "Inception", 275000,
+              album_uri="spotify:album:inception")
 QUEUED = Track("t2", "spotify:track:t2", "Strobe", ("deadmau5",), "x", 634000)
 
 
@@ -77,7 +78,7 @@ def test_space_restores_context_session(app, monkeypatch) -> None:
     app._on_stage({"kind": "local",
                    **local_session(9e9, context="spotify:playlist:p1")}, None)
     calls = {}
-    monkeypatch.setattr(app, "play_tracks", lambda **kw: calls.update(kw))
+    monkeypatch.setattr(app, "play_context", lambda ctx, **kw: calls.update(context_uri=ctx, **kw))
     app.toggle_play()
     assert calls["context_uri"] == "spotify:playlist:p1"
     assert calls["offset_uri"] == TRACK.uri
@@ -85,12 +86,29 @@ def test_space_restores_context_session(app, monkeypatch) -> None:
     assert not app._staged
 
 
-def test_space_chains_up_next_without_context(app, monkeypatch) -> None:
+def test_space_without_context_plays_in_album(app, monkeypatch) -> None:
     app._on_stage({"kind": "local", **local_session(9e9)}, None)
     calls = {}
-    monkeypatch.setattr(app, "play_tracks", lambda **kw: calls.update(kw))
+    monkeypatch.setattr(app, "play_context", lambda ctx, **kw: calls.update(context_uri=ctx, **kw))
     app.toggle_play()
-    assert calls["uris"] == [TRACK.uri, QUEUED.uri]  # session recreated whole
+    assert calls["context_uri"] == TRACK.album_uri
+    assert calls["offset_uri"] == TRACK.uri
+    assert calls["position_ms"] == 61000
+
+
+def test_space_resolves_album_for_old_sessions(app, monkeypatch) -> None:
+    """Sessions saved before album uris were recorded look the album up."""
+    old = local_session(9e9)
+    del old["track"]["album_uri"]
+    app._on_stage({"kind": "local", **old}, None)
+    monkeypatch.setattr(app, "call_api",
+                        lambda fn, then=None, refresh=True, describe="",
+                        on_error=None: then(fn()))
+    monkeypatch.setattr(app.api, "track", lambda track_id: TRACK)
+    calls = {}
+    monkeypatch.setattr(app, "play_context", lambda ctx, **kw: calls.update(context_uri=ctx, **kw))
+    app.toggle_play()
+    assert calls["context_uri"] == TRACK.album_uri
     assert calls["position_ms"] == 61000
 
 
@@ -165,14 +183,13 @@ def test_queue_poll_does_not_clobber_staged_radio(app) -> None:
     assert len(app.up_next) == 10 and app.up_next_is_radio
 
 
-def test_enter_on_staged_radio_row_starts_chain_there(app, monkeypatch) -> None:
+def test_enter_on_staged_radio_row_plays_that_row(app, monkeypatch) -> None:
     _stage_remote(app)
     app._on_radio(RADIO[:10], None)
     calls = {}
-    monkeypatch.setattr(app, "play_tracks", lambda **kw: calls.update(kw))
+    monkeypatch.setattr(app, "play_track", lambda track, **kw: calls.update(track=track, **kw))
     app.skip_to_queue_index(3)
-    assert calls["uris"][0] == RADIO[3].uri  # starts at the chosen row
-    assert len(calls["uris"]) == 7
+    assert calls == {"track": RADIO[3]}  # the chosen row, in its own album
     assert not app._staged
 
 
@@ -187,23 +204,38 @@ def test_fetch_radio_excludes_current_and_dedupes(app, monkeypatch) -> None:
     assert len({t.id for t in radio}) == 10
 
 
-def test_play_tracks_filters_malformed_uris(app, monkeypatch) -> None:
+def test_play_track_sends_context_never_uris(app, monkeypatch) -> None:
+    """librespot 0.8 rejects bare-uris plays (403 "Restriction violated"),
+    so a track always plays as an offset into a context."""
     calls = {}
     monkeypatch.setattr(app.api, "play", lambda **kw: calls.update(kw))
     # run the queued call synchronously instead of on the control pool
     monkeypatch.setattr(app, "call_api",
                         lambda fn, then=None, refresh=True, describe="",
                         on_error=None: fn())
-    app.play_tracks(uris=["spotify:track:good1", "", "spotify:track:",
-                          None, "spotify:episode:x", "spotify:track:good2"])
-    assert calls["uris"] == ["spotify:track:good1", "spotify:track:good2"]
+    app.play_track(TRACK)
+    assert calls["context_uri"] == TRACK.album_uri
+    assert calls["offset_uri"] == TRACK.uri
+    assert calls.get("uris") is None
 
+    calls.clear()
+    app.play_track(TRACK, context_uri="spotify:collection:tracks")
+    assert calls["context_uri"] == "spotify:collection:tracks"
+    assert calls["offset_uri"] == TRACK.uri
+
+
+def test_play_track_rejects_malformed_uris(app, monkeypatch) -> None:
+    calls = {}
+    monkeypatch.setattr(app.api, "play", lambda **kw: calls.update(kw))
+    monkeypatch.setattr(app, "call_api",
+                        lambda fn, then=None, refresh=True, describe="",
+                        on_error=None: fn())
     notes = []
     monkeypatch.setattr(app, "notify", lambda m, error=False: notes.append(m))
-    calls.clear()
-    app.play_tracks(uris=["", None])
+    for uri in ("", "spotify:track:", "spotify:episode:x"):
+        app.play_track(Track("x", uri, "X", ("A",), "Al", 1, album_uri="spotify:album:a"))
     assert not calls                     # nothing sent to Spotify
-    assert "nothing playable" in notes[0]
+    assert all("nothing playable" in n for n in notes) and len(notes) == 3
 
 
 # -- helpers ----------------------------------------------------------------------
@@ -227,7 +259,8 @@ def test_manual_play_flushes_old_audio(app, monkeypatch) -> None:
                         on_error=None: thens.append(then))
     monkeypatch.setattr(app.api, "play", lambda **kw: None)
     app.audio._write(__import__("numpy").full((100, 2), 5, dtype="int16"))
-    app.play_tracks(uris=["spotify:track:" + "q" * 22])
+    app.play_track(Track("q", "spotify:track:" + "q" * 22, "Q", ("A",), "Al", 1,
+                         album_uri="spotify:album:a"))
     thens[-1](None)                           # simulate API success
     assert app.audio._buffered == 0           # old audio gone
 

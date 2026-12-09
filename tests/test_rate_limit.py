@@ -42,6 +42,10 @@ def _track(duration_ms: int = 200_000) -> Track:
     return Track("t1", "spotify:track:" + "a" * 22, "Song", ("A",), "Al", duration_ms)
 
 
+_PLAYABLE = Track("q", "spotify:track:" + "q" * 22, "Q", ("A",), "Al", 1,
+                  album_uri="spotify:album:a")
+
+
 # -- surfacing the real reason --------------------------------------------------------
 
 def test_discovery_rate_limited_explains_and_schedules_retry(app) -> None:
@@ -55,13 +59,13 @@ def test_discovery_rate_limited_explains_and_schedules_retry(app) -> None:
 
 def test_play_while_rate_limited_says_so(app) -> None:
     _block_player(app, 44001)
-    app.play_tracks(uris=["spotify:track:" + "q" * 22])
+    app.play_track(_PLAYABLE)
     assert "rate-limited" in app._status
     assert "not ready" not in app._status
 
 
 def test_play_without_device_otherwise_says_not_ready(app) -> None:
-    app.play_tracks(uris=["spotify:track:" + "q" * 22])
+    app.play_track(_PLAYABLE)
     assert app._status == "player device not ready yet"
 
 

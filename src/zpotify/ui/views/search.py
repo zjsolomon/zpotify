@@ -75,9 +75,8 @@ class SearchView(View):
         rows = self.tracks.rows
         if not rows:
             return
-        index = self.tracks.selected
-        uris = [t.uri for t in rows[index:index + 50]]
-        app.play_tracks(uris=uris)
+        # plays in its album, which carries on after the track
+        app.play_track(rows[self.tracks.selected])
 
     def _queue_selected(self, app) -> None:
         rows = self.tracks.rows

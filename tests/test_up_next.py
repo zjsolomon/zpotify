@@ -78,8 +78,8 @@ def test_enter_plays_chain_from_selected_row_live() -> None:
     app.up_next = [T(f"t{i}", f"spotify:track:{'x'*18}{i:04d}", f"S{i}", ("A",), "Al", 1)
                    for i in range(6)]
     calls = {}
-    app.play_tracks = lambda **kw: calls.update(kw)
+    app.play_track = lambda track, **kw: calls.update(track=track, **kw)
     app.notify = lambda *a, **k: None
     App.skip_to_queue_index(app, 3)
-    assert calls["uris"] == [t.uri for t in app.up_next[3:]]
+    assert calls == {"track": app.up_next[3]}  # in its own album
     assert app._staged is False

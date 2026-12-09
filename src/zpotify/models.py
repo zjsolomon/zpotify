@@ -17,6 +17,9 @@ class Track:
     album: str
     duration_ms: int
     explicit: bool = False
+    # Playback always starts from a context (see App.play_track), and a
+    # track's album is the context that is guaranteed to contain it.
+    album_uri: str = ""
 
     @property
     def artist(self) -> str:
@@ -25,7 +28,8 @@ class Track:
     def to_dict(self) -> dict:
         return {"id": self.id, "uri": self.uri, "name": self.name,
                 "artists": list(self.artists), "album": self.album,
-                "duration_ms": self.duration_ms, "explicit": self.explicit}
+                "duration_ms": self.duration_ms, "explicit": self.explicit,
+                "album_uri": self.album_uri}
 
     @classmethod
     def from_dict(cls, data: dict) -> "Track":
@@ -34,7 +38,8 @@ class Track:
                    artists=tuple(data.get("artists") or ()),
                    album=data.get("album", ""),
                    duration_ms=int(data.get("duration_ms", 0)),
-                   explicit=bool(data.get("explicit", False)))
+                   explicit=bool(data.get("explicit", False)),
+                   album_uri=data.get("album_uri", ""))
 
 
 @dataclass(frozen=True)
