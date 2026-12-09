@@ -46,35 +46,75 @@ the visualizer. Everything you see and interact with is this codebase.
 
 ## Requirements
 
-- **Spotify Premium** (Spotify requirement for playback outside official apps)
-- macOS with [Homebrew](https://brew.sh): `brew install librespot`
-- [uv](https://docs.astral.sh/uv/)
-- A free Spotify developer app — the first-run wizard walks you through it
+- **Spotify Premium** — Spotify only allows playback outside its official
+  apps on Premium accounts.
+- **macOS or Linux** — the terminal engine is POSIX-only (termios,
+  SIGWINCH); Windows is not supported.
+- **librespot** on your `PATH` — the Spotify Connect engine used as the audio
+  source. macOS: `brew install librespot`. Linux: `cargo install librespot`
+  or your distro's package.
+- **PortAudio** — the audio output backend behind `sounddevice`. The macOS
+  wheels bundle it; on Linux install it first (`sudo apt install
+  libportaudio2` on Debian/Ubuntu, `portaudio` elsewhere).
+- **Python 3.12+** — only if you install with pip or pipx; `uv` fetches an
+  interpreter on its own.
+- A free Spotify developer app — the first-run wizard walks you through
+  creating one.
+- A terminal with mouse support and ideally truecolor (iTerm2, Ghostty,
+  WezTerm, Kitty, Terminal.app…). Anything else gets the nearest 256-color
+  palette; force a mode with `ZPOTIFY_COLOR=truecolor` or `ZPOTIFY_COLOR=256`
+  (handy under tmux).
 
-## Install & run
+## Install
 
-Install once as a global command (an isolated venv plus a `zpotify` shim in
-`~/.local/bin`):
+zpotify is on PyPI as [`zpotify`](https://pypi.org/project/zpotify/). Use
+whichever Python tool you already have — each of these gives you a `zpotify`
+command in an isolated environment:
 
 ```sh
-uv tool install zpotify    # or: pipx install zpotify
+# uv — recommended; also handles the Python version for you
+uv tool install zpotify
+
+# pipx
+pipx install zpotify
+
+# pip — inside a virtual environment you manage (Python 3.12+)
+python3 -m venv ~/.venvs/zpotify
+~/.venvs/zpotify/bin/pip install zpotify     # then run ~/.venvs/zpotify/bin/zpotify
+
+# or run it once without installing anything
+uvx zpotify
 ```
 
-Then from anywhere:
+Upgrading and removing follow the same tool:
 
 ```sh
-zpotify          # first run launches the setup wizard
-zpotify doctor   # health check when something's off
-zpotify auth     # redo the Spotify login
+uv tool upgrade zpotify      # pipx upgrade zpotify   / pip install -U zpotify
+uv tool uninstall zpotify    # pipx uninstall zpotify / rm -rf ~/.venvs/zpotify
 ```
 
-Or try it without installing: `uvx zpotify`.
+**From a git checkout:**
 
-**From source / development:** `uv tool install --editable /path/to/zpotify`
-(`--editable` links `src/`, so code changes apply without reinstalling; inside
-the repo, `uv run zpotify` works too).
+```sh
+git clone https://github.com/zjsolomon/zpotify && cd zpotify
+uv run zpotify                  # run straight from the source tree
+uv tool install --editable .    # or install globally, linked to src/ so edits apply live
+```
 
-**→ Full setup walkthrough, key reference, and troubleshooting: [docs/USER_GUIDE.md](docs/USER_GUIDE.md)**
+## Run
+
+```sh
+zpotify          # first run launches the setup wizard, then the app
+zpotify doctor   # health check: librespot, logins, audio device, Premium, color mode
+zpotify auth     # redo the Spotify login (e.g. after a "session expired" message)
+```
+
+Everything zpotify stores lives in `~/.config/zpotify/` (`config.json`,
+`tokens.json`, and librespot's cache); override the location with
+`ZPOTIFY_CONFIG_DIR`. Delete the directory for a full reset.
+
+**→ Full setup walkthrough, key reference, and troubleshooting:
+[docs/USER_GUIDE.md](https://github.com/zjsolomon/zpotify/blob/main/docs/USER_GUIDE.md)**
 
 ## Keys
 
@@ -86,19 +126,33 @@ navigation in views ·
 `q` quit — plus full mouse support (click rows/tabs/buttons, scroll wheel,
 click the progress bar to seek).
 
-## Crossfade
+## Settings
 
-Settings (`7`) has **crossfade** (off by default, 1–12 s), which blends each
-track's ending into the start of the next. It applies only when a track
-advances naturally — skips, picks and seeks always cut clean — and the
-boundary is anchored to librespot's own end-of-track event, so the blend
-starts exactly where the outgoing track really ends rather than at a guess.
+The settings view (`7`) persists to `config.json` and applies most changes
+live:
 
-## Themes
+| Setting | Options |
+|---|---|
+| **streaming quality** | 96 / 160 / 320 kbps (restarts the player) |
+| **crossfade** | off, 1–12 s — see below |
+| **pause/resume fade** | on / off — a short fade instead of a hard cut |
+| **volume normalization** | on / off — similar loudness across tracks (restarts the player) |
+| **visualizer** | spectrum / wave / off — the default for the now-playing view |
+| **theme** | 12 accent colors — see below |
 
-Settings (`7`) includes an accent **theme** — 12 colors (green default, plus
-cyan, blue, teal, lime, yellow, orange, red, pink, magenta, purple, white)
-that re-skin the tabs, bars, highlights, and visualizer live.
+### Crossfade
+
+Crossfade (off by default) blends each track's ending into the start of the
+next. It applies only when a track advances naturally — skips, picks and
+seeks always cut clean — and the boundary is anchored to librespot's own
+end-of-track event, so the blend starts exactly where the outgoing track
+really ends rather than at a guess.
+
+### Themes
+
+12 accent colors — green (default), cyan, blue, teal, lime, yellow, orange,
+red, pink, magenta, purple, white — re-skin the tabs, bars, highlights, and
+visualizer live.
 
 ## Project layout
 
@@ -109,15 +163,26 @@ src/zpotify/
   api.py      Spotify Web API client (urllib), models in models.py
   player/     librespot subprocess, PCM ring buffer → sounddevice, FFT analysis
   ui/         event loop, seven views, player bar, overlays, theming
-tests/        140+ unit tests: input decoding, rendering, API parsing, audio, FFT
+tests/        170+ unit tests: input decoding, rendering, API parsing, audio, FFT
 ```
+
+Want to understand the internals? There's a
+[codebase textbook](https://github.com/zjsolomon/zpotify/blob/main/codebase_textbook/index.html)
+— a self-contained HTML book (seven chapters, 30 exercises with solutions)
+covering the two-channel architecture, the terminal engine, PKCE, the ring
+buffer, crossfade, and the event loop. Download it and open it in a browser.
 
 ## Development
 
 ```sh
-uv run pytest -q        # test suite
+uv run pytest -q              # test suite (no network or terminal needed)
+uv run zpotify doctor         # end-to-end smoke test against the real stack
+uv run python scripts/readme_mock.py   # regenerate the UI mock above
 ```
+
+Releases are tagged `vX.Y.Z` and published to PyPI by GitHub Actions via
+trusted publishing — no tokens involved.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](https://github.com/zjsolomon/zpotify/blob/main/LICENSE)
