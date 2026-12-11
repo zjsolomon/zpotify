@@ -21,6 +21,7 @@ import io
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import threading
@@ -118,6 +119,57 @@ def _parse_stderr_line(line: str) -> LibrespotEvent | None:
     return None
 
 
+# Set in the environment of the librespot we launch (the --onevent hook
+# inherits it). The hook writes only when it is set, so a librespot started
+# any other way can never inject events into the log we tail.
+_EVENTS_ENV = "ZPOTIFY_EVENTS_LOG"
+
+
+def stale_librespot_pids(ps_output: str, cache_dir: Path) -> list[int]:
+    """Pids of orphaned librespots using our cache dir, from ``ps -axo
+    pid=,ppid=,command=`` output.
+
+    An orphan is one whose parent is gone (reparented to init or a
+    subreaper) or is not a zpotify process. librespot derives its Connect
+    device id from the device name, so an orphan is the *same* device as
+    ours: Spotify splits commands and state between the two, and its player
+    events land in our hook log. Nothing works right until it is gone.
+    """
+    rows: dict[int, tuple[int, str]] = {}
+    for line in ps_output.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) < 3 or not parts[0].isdigit() or not parts[1].isdigit():
+            continue
+        rows[int(parts[0])] = (int(parts[1]), parts[2])
+    marker = f"--cache {cache_dir} "
+    stale = []
+    for pid, (ppid, command) in rows.items():
+        program = command.split(None, 1)[0]
+        if Path(program).name != "librespot" or marker not in command + " ":
+            continue
+        parent = rows.get(ppid)
+        if ppid <= 1 or parent is None or "zpotify" not in parent[1]:
+            stale.append(pid)
+    return stale
+
+
+def reap_stale_librespots(cache_dir: Path) -> list[int]:
+    """SIGTERM orphaned librespots (see :func:`stale_librespot_pids`)."""
+    try:
+        out = subprocess.run(["ps", "-axo", "pid=,ppid=,command="],
+                             capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    reaped = []
+    for pid in stale_librespot_pids(out, cache_dir):
+        try:
+            os.kill(pid, signal.SIGTERM)
+            reaped.append(pid)
+        except OSError:
+            pass
+    return reaped
+
+
 class Librespot:
     """Manage a librespot Spotify Connect subprocess with the pipe backend."""
 
@@ -142,6 +194,7 @@ class Librespot:
         self.stderr_tail: deque[str] = deque(maxlen=200)
         self._hook_path = self.cache_dir / "onevent.sh"
         self._events_path = self.cache_dir / "player-events.log"
+        self.reaped: list[int] = []  # orphans killed by the last start()
 
     @property
     def credentials_cached(self) -> bool:
@@ -187,6 +240,7 @@ class Librespot:
         except OSError:
             pass
         self._stopping = False
+        self.reaped = reap_stale_librespots(self.cache_dir)
         self._write_event_hook()
         # Unbuffered pipes: the audio reader needs the raw fd so its byte
         # accounting and pipe-fill queries (FIONREAD) see the true stream
@@ -196,6 +250,7 @@ class Librespot:
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             bufsize=0,
+            env={**os.environ, _EVENTS_ENV: str(self._events_path)},
         )
         self._stderr_thread = threading.Thread(
             target=self._read_stderr, name="librespot-stderr", daemon=True
@@ -238,8 +293,9 @@ class Librespot:
         self._events_path.write_text("")
         self._hook_path.write_text(
             "#!/bin/sh\n"
+            f'[ -n "${{{_EVENTS_ENV}:-}}" ] || exit 0\n'
             f'echo "${{PLAYER_EVENT:-}} ${{TRACK_ID:-}} ${{POSITION_MS:-}}"'
-            f' >> "{self._events_path}"\n'
+            f' >> "${_EVENTS_ENV}"\n'
         )
         self._hook_path.chmod(self._hook_path.stat().st_mode
                               | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)

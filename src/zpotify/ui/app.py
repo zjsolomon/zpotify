@@ -185,6 +185,9 @@ class App:
         except Exception as exc:
             self.notify(f"librespot failed to start: {exc}", error=True)
             return
+        if self.librespot.reaped:
+            n = len(self.librespot.reaped)
+            self.notify(f"stopped {n} leftover player process{'es' if n > 1 else ''}")
         stream = self.librespot.stdout
         if stream is not None:
             self.audio.attach(stream)
